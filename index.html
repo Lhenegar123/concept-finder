@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Concept Finder</title>
+<style>
+body{font:16px system-ui,sans-serif;max-width:760px;margin:auto;padding:12px;background:#111;color:#eee}
+input,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #444;background:#1d1d1d;color:#eee}
+button{cursor:pointer}.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}.row input{flex:1;min-width:0}
+#player{width:100%;aspect-ratio:16/9;background:#000}ul{list-style:none;padding:0}
+li{display:flex;gap:8px;align-items:center;border-bottom:1px solid #333;padding:8px 0}li span{flex:1;cursor:pointer}li img{width:96px;border-radius:6px}a{color:#8cf}
+</style></head><body>
+<h2>Concept Finder</h2>
+<details><summary>YouTube API key</summary><div class="row"><input id="key" type="password" placeholder="Paste your key (saved in this browser only)"></div></details>
+<div class="row"><input id="q" placeholder="Concept, e.g. calf kick counter"><button id="search">Search</button></div>
+<div class="row"><input id="link" placeholder="Or paste a YouTube link"><button id="load">Load</button></div>
+<ul id="results"></ul>
+<div id="player"></div>
+<div class="row"><button id="back">−5s</button><button id="start">Mark start</button><button id="end">Mark end + save</button></div>
+<p id="msg" role="status"></p>
+<h3>Saved moments</h3>
+<div class="row"><button id="play">Play all</button><button id="stop">Stop</button><button id="copy">Copy list</button></div>
+<ul id="moments"></ul>
+<script>
+const $=id=>document.getElementById(id);
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{say('Could not save in this browser.')}};
+const say=t=>$('msg').textContent=t;
+let moments=get('moments',[]),player,ready=false,current=null,mark=null,queue=-1;
+const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+function videoId(u){const m=u.trim().match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);return m?m[1]:null}
+window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('player',{playerVars:{playsinline:1},events:{
+ onReady:()=>ready=true,
+ onError:()=>{say('This video will not play here. Open it on YouTube: https://youtu.be/'+current.id);if(queue>=0)next()}}})};
+function show(v,start){if(!ready)return say('Player still loading. Check your connection.');current=v;mark=null;player.loadVideoById({videoId:v.id,startSeconds:start||0})}
+function row(text,thumb,onclick){const li=document.createElement('li');if(thumb){const i=new Image();i.src=thumb;i.alt='';li.append(i)}const s=document.createElement('span');s.textContent=text;s.onclick=onclick;li.append(s);return li}
+function render(){$('moments').replaceChildren(...moments.map((m,i)=>{const li=row(`${m.concept}: ${m.title} (${fmt(m.start)}–${fmt(m.end)})`,null,()=>{queue=-1;show(m,m.start)});
+ for(const [label,fn] of [['↑',()=>{if(i)[moments[i-1],moments[i]]=[moments[i],moments[i-1]]}],['✕',()=>moments.splice(i,1)]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{queue=-1;fn();put('moments',moments);render()};li.append(b)}return li}))}
+function next(){queue++;if(queue>=moments.length){queue=-1;player.pauseVideo();return say('Done.')}show(moments[queue],moments[queue].start);say(`Moment ${queue+1} of ${moments.length}`)}
+setInterval(()=>{if(queue<0||!ready)return;const m=moments[queue],d=player.getVideoData();if(d&&d.video_id===m.id&&(player.getCurrentTime()>=m.end||player.getPlayerState()===0))next()},250);
+$('key').value=get('key','');$('key').onchange=e=>put('key',e.target.value.trim());
+$('search').onclick=async()=>{const q=$('q').value.trim(),key=$('key').value.trim();if(!q)return say('Type a concept first.');
+ if(!key){window.open('https://www.youtube.com/results?search_query='+encodeURIComponent('UFC '+q),'_blank');return say('No key saved, so I opened YouTube. Paste a link back here.')}
+ say('Searching…');try{const r=await fetch('https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',maxResults:12,q:'UFC '+q,key}));const j=await r.json();
+ if(!r.ok)throw Error(j.error?.message||r.status);
+ const dec=t=>new DOMParser().parseFromString(t,'text/html').body.textContent;
+ $('results').replaceChildren(...j.items.map(x=>{const v={id:x.id.videoId,title:dec(x.snippet.title)};return row(`${v.title} · ${x.snippet.channelTitle}`,x.snippet.thumbnails.default.url,()=>{queue=-1;show(v)})}));say(j.items.length?'Tap a result to play it.':'No matches.')}catch(e){say('Search failed: '+e.message)}};
+$('q').onkeydown=e=>{if(e.key==='Enter')$('search').click()};
+$('load').onclick=()=>{const id=videoId($('link').value);if(!id)return say('That does not look like a YouTube link.');queue=-1;show({id,title:id})};
+$('back').onclick=()=>ready&&player.seekTo(Math.max(0,player.getCurrentTime()-5),true);
+$('start').onclick=()=>{if(!current)return say('Load a video first.');mark={id:current.id,t:player.getCurrentTime()};say('Start at '+fmt(mark.t))};
+$('end').onclick=()=>{if(!mark||mark.id!==current.id)return say('Mark a start first.');const end=player.getCurrentTime();if(end<=mark.t)return say('End must be after start.');
+ const title=player.getVideoData().title||current.title;moments.push({id:current.id,title,concept:$('q').value.trim()||'Untitled',start:Math.floor(mark.t),end:Math.ceil(end)});mark=null;put('moments',moments);render();say('Saved.')};
+$('play').onclick=()=>{if(!moments.length)return say('Nothing saved yet.');if(!ready)return say('Player still loading.');queue=-1;next()};
+$('stop').onclick=()=>{queue=-1;ready&&player.pauseVideo();say('Stopped.')};
+$('copy').onclick=async()=>{const t=moments.map(m=>`${m.concept} | ${m.title} | ${fmt(m.start)}-${fmt(m.end)} | https://youtu.be/${m.id}?t=${m.start}`).join('\n');try{await navigator.clipboard.writeText(t);say('Copied.')}catch{say('Copy was blocked by the browser.')}};
+render();
+</script><script src="https://www.youtube.com/iframe_api"></script></body></html>
