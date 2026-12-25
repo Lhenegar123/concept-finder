@@ -7,7 +7,7 @@ button{cursor:pointer}.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}.row
 li{display:flex;gap:8px;align-items:center;border-bottom:1px solid #333;padding:8px 0}li span{flex:1;cursor:pointer}li img{width:96px;border-radius:6px}a{color:#8cf}
 </style></head><body>
 <h2>Concept Finder</h2>
-<details><summary>YouTube API key</summary><div class="row"><input id="key" type="password" placeholder="Paste your key (saved in this browser only)"></div></details>
+<details><summary>Use your own YouTube API key (optional)</summary><div class="row"><input id="key" type="password" placeholder="Paste your key (saved in this browser only)"></div></details>
 <div class="row"><input id="q" placeholder="Concept, e.g. calf kick counter"><button id="search">Search</button></div>
 <div class="row"><input id="link" placeholder="Or paste a YouTube link"><button id="load">Load</button></div>
 <ul id="results"></ul>
@@ -17,6 +17,8 @@ li{display:flex;gap:8px;align-items:center;border-bottom:1px solid #333;padding:
 <h3>Saved moments</h3>
 <div class="row"><button id="play">Play all</button><button id="stop">Stop</button><button id="copy">Copy list</button></div>
 <ul id="moments"></ul>
+<p><small>Search and playback use YouTube. <a href="privacy.html">Terms and privacy</a></small></p>
+<script src="config.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
@@ -35,7 +37,7 @@ function render(){$('moments').replaceChildren(...moments.map((m,i)=>{const li=r
 function next(){queue++;if(queue>=moments.length){queue=-1;player.pauseVideo();return say('Done.')}show(moments[queue],moments[queue].start);say(`Moment ${queue+1} of ${moments.length}`)}
 setInterval(()=>{if(queue<0||!ready)return;const m=moments[queue],d=player.getVideoData();if(d&&d.video_id===m.id&&(player.getCurrentTime()>=m.end||player.getPlayerState()===0))next()},250);
 $('key').value=get('key','');$('key').onchange=e=>put('key',e.target.value.trim());
-$('search').onclick=async()=>{const q=$('q').value.trim(),key=$('key').value.trim();if(!q)return say('Type a concept first.');
+$('search').onclick=async()=>{const q=$('q').value.trim(),key=$('key').value.trim()||window.SITE_KEY||'';if(!q)return say('Type a concept first.');
  if(!key){window.open('https://www.youtube.com/results?search_query='+encodeURIComponent('UFC '+q),'_blank');return say('No key saved, so I opened YouTube. Paste a link back here.')}
  say('Searching…');try{const r=await fetch('https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',maxResults:12,q:'UFC '+q,key}));const j=await r.json();
  if(!r.ok)throw Error(j.error?.message||r.status);
