@@ -9,12 +9,13 @@ li{display:flex;gap:8px;align-items:center;border-bottom:1px solid #333;padding:
 <h2>Concept Finder</h2>
 <details><summary>Use your own YouTube API key (optional)</summary><div class="row"><input id="key" type="password" placeholder="Paste your key (saved in this browser only)"></div></details>
 <div class="row"><input id="q" placeholder="Concept, e.g. calf kick counter"><button id="search">Search</button></div>
+<div class="row"><input id="pass" type="password" placeholder="Team passcode"><button id="clips">Find clips</button></div>
+<p id="msg" role="status"></p>
 <div class="row"><input id="link" placeholder="Or paste a YouTube link"><button id="load">Load</button></div>
 <ul id="results"></ul>
 <div id="player"></div>
-<div class="row"><input id="pass" type="password" placeholder="Team passcode"><button id="find">Find moments</button></div>
+<div class="row"><button id="find">Find moments in this video</button></div>
 <div class="row"><button id="back">−5s</button><button id="start">Mark start</button><button id="end">Mark end + save</button></div>
-<p id="msg" role="status"></p>
 <h3>Saved moments</h3>
 <div class="row"><button id="play">Play all</button><button id="stop">Stop</button><button id="copy">Copy list</button></div>
 <ul id="moments"></ul>
@@ -55,14 +56,38 @@ $('stop').onclick=()=>{queue=-1;ready&&player.pauseVideo();say('Stopped.')};
 $('copy').onclick=async()=>{const t=moments.map(m=>`${m.concept} | ${m.title} | ${fmt(m.start)}-${fmt(m.end)} | https://youtu.be/${m.id}?t=${m.start}`).join('\n');try{await navigator.clipboard.writeText(t);say('Copied.')}catch{say('Copy was blocked by the browser.')}};
 const WORKER='https://concept-finder-api.lhenegar.workers.dev';
 $('pass').value=get('pass','');$('pass').onchange=e=>put('pass',e.target.value.trim());
+async function ask(videoId,concept,passcode){const r=await fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passcode,videoId,concept})});const j=await r.json();
+ if(!r.ok){const e=Error(j.error||r.status);e.status=r.status;throw e}return j.moments}
+function add(v,concept,list){const found=list.filter(m=>!moments.some(o=>o.id===v.id&&o.start===m.start&&o.concept===concept)).map(m=>({id:v.id,title:m.note||v.title,concept,start:m.start,end:m.end}));
+ moments.push(...found);put('moments',moments);render();return found.length}
+const yt=async(path,p)=>{const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams(p));const j=await r.json();if(!r.ok)throw Error(j.error?.message||r.status);return j.items};
+const seconds=d=>{const m=d.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);return m?(+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0):Infinity};
+let scanning=false,cancel=false;
+const UFC='UCvgfXK4nTYKudb0rFR6noLA';
+function remember(concept,id){const all=get('scanned',{}),k=concept.toLowerCase();all[k]=[...(all[k]||[]),id];put('scanned',all)}
+$('clips').onclick=async()=>{if(scanning){cancel=true;return say('Stopping after this video…')}
+ const concept=$('q').value.trim(),passcode=$('pass').value.trim(),key=$('key').value.trim()||window.SITE_KEY||'';
+ if(!concept)return say('Type a concept first.');if(!passcode)return say('Enter the team passcode.');if(!key)return say('No YouTube key available.');
+ scanning=true;cancel=false;$('clips').textContent='Stop';$('find').disabled=true;let total=0,failed=0,done=0,last='';
+ try{say('Searching official UFC fights…');
+  const find=q=>yt('search',{part:'snippet',type:'video',videoEmbeddable:'true',maxResults:50,channelId:UFC,q,key});
+  const hits=[...await find(concept),...await find('full fight')];
+  const ids=[...new Set(hits.map(x=>x.id.videoId))],seen=get('scanned',{})[concept.toLowerCase()]||[];
+  const info=[];for(let i=0;i<ids.length;i+=50)info.push(...await yt('videos',{part:'contentDetails,snippet',id:ids.slice(i,i+50).join(','),key}));
+  const by=new Map(info.map(v=>[v.id,v]));
+  const vids=ids.map(id=>by.get(id)).filter(v=>v&&v.snippet.channelId===UFC&&/(full|free) fight/i.test(v.snippet.title)&&seconds(v.contentDetails.duration)<=1800&&!seen.includes(v.id)).slice(0,5).map(v=>({id:v.id,title:v.snippet.title}));
+  if(!vids.length)return say('No unscanned UFC fights found for that concept.');
+  for(const v of vids){if(cancel)break;say(`Watching video ${done+1} of ${vids.length}. ${total} clips so far. Keep this page open.`);
+   try{total+=add(v,concept,await ask(v.id,concept,passcode));remember(concept,v.id)}
+   catch(e){if(e.status===401||/daily limit/i.test(e.message))throw e;failed++;last=e.message}done++}
+  say(`${total} clips added from ${done} videos.`+(failed?` ${failed} failed: ${last}`:'')+(total?' Tap a clip below or Play all.':''))}
+ catch(e){say('Find clips stopped: '+e.message)}
+ finally{scanning=false;$('clips').textContent='Find clips';$('find').disabled=false}};
 $('find').onclick=async()=>{const concept=$('q').value.trim(),v=current,passcode=$('pass').value.trim();
- if(!v)return say('Load a video first.');if(!concept)return say('Type a concept in the search box.');if(!passcode)return say('Enter the team passcode.');if(!WORKER)return say('Find moments is not set up yet.');
+ if(!v)return say('Load a video first.');if(!concept)return say('Type a concept in the search box.');if(!passcode)return say('Enter the team passcode.');
  const title=(ready&&player.getVideoData().title)||v.title;$('find').disabled=true;say('Watching the video. This can take a few minutes…');
- try{const r=await fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passcode,videoId:v.id,concept})});const j=await r.json();
-  if(!r.ok)throw Error(j.error||r.status);
-  const found=j.moments.filter(m=>!moments.some(o=>o.id===v.id&&o.start===m.start&&o.concept===concept)).map(m=>({id:v.id,title:m.note||title,concept,start:m.start,end:m.end}));
-  moments.push(...found);put('moments',moments);render();
-  say(j.moments.length?`Added ${found.length} moments below. Check them and delete any misses.`:'No moments found in this video.')}
+ try{const list=await ask(v.id,concept,passcode),n=add({id:v.id,title},concept,list);
+  say(list.length?`Added ${n} moments below. Check them and delete any misses.`:'No moments found in this video.')}
  catch(e){say('Find failed: '+e.message)}finally{$('find').disabled=false}};
 render();
 </script><script src="https://www.youtube.com/iframe_api"></script></body></html>
