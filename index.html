@@ -12,6 +12,7 @@ li{display:flex;gap:8px;align-items:center;border-bottom:1px solid #333;padding:
 <div class="row"><input id="link" placeholder="Or paste a YouTube link"><button id="load">Load</button></div>
 <ul id="results"></ul>
 <div id="player"></div>
+<div class="row"><input id="pass" type="password" placeholder="Team passcode"><button id="find">Find moments</button></div>
 <div class="row"><button id="back">−5s</button><button id="start">Mark start</button><button id="end">Mark end + save</button></div>
 <p id="msg" role="status"></p>
 <h3>Saved moments</h3>
@@ -52,5 +53,16 @@ $('end').onclick=()=>{if(!mark||mark.id!==current.id)return say('Mark a start fi
 $('play').onclick=()=>{if(!moments.length)return say('Nothing saved yet.');if(!ready)return say('Player still loading.');queue=-1;next()};
 $('stop').onclick=()=>{queue=-1;ready&&player.pauseVideo();say('Stopped.')};
 $('copy').onclick=async()=>{const t=moments.map(m=>`${m.concept} | ${m.title} | ${fmt(m.start)}-${fmt(m.end)} | https://youtu.be/${m.id}?t=${m.start}`).join('\n');try{await navigator.clipboard.writeText(t);say('Copied.')}catch{say('Copy was blocked by the browser.')}};
+const WORKER='https://concept-finder-api.lhenegar.workers.dev';
+$('pass').value=get('pass','');$('pass').onchange=e=>put('pass',e.target.value.trim());
+$('find').onclick=async()=>{const concept=$('q').value.trim(),v=current,passcode=$('pass').value.trim();
+ if(!v)return say('Load a video first.');if(!concept)return say('Type a concept in the search box.');if(!passcode)return say('Enter the team passcode.');if(!WORKER)return say('Find moments is not set up yet.');
+ const title=(ready&&player.getVideoData().title)||v.title;$('find').disabled=true;say('Watching the video. This can take a few minutes…');
+ try{const r=await fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passcode,videoId:v.id,concept})});const j=await r.json();
+  if(!r.ok)throw Error(j.error||r.status);
+  const found=j.moments.filter(m=>!moments.some(o=>o.id===v.id&&o.start===m.start&&o.concept===concept)).map(m=>({id:v.id,title:m.note||title,concept,start:m.start,end:m.end}));
+  moments.push(...found);put('moments',moments);render();
+  say(j.moments.length?`Added ${found.length} moments below. Check them and delete any misses.`:'No moments found in this video.')}
+ catch(e){say('Find failed: '+e.message)}finally{$('find').disabled=false}};
 render();
 </script><script src="https://www.youtube.com/iframe_api"></script></body></html>
