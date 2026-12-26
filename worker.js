@@ -23,8 +23,9 @@ export default {
     const saved = env.CACHE && await env.CACHE.get(cacheKey, 'json');
     if (saved) return reply({ moments: saved });
 
-    const prompt = `Watch this fight video. Find each moment where this technique or concept actually happens on screen: "${concept}". ` +
-      'Only include moments you can see. Do not include talk about it without the action. ' +
+    const prompt = `Watch this video. Find moments from real UFC fights where this technique or concept is done exceptionally well: "${concept}". ` +
+      'Only include live fight footage you can see. Skip gym instruction, drills, animations and talk without the action. ' +
+      'Skip weak or unclear examples. ' +
       'Give start and end as MM:SS from the beginning of the video, with a short note on what happens. Return an empty list if there are none.';
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
       method: 'POST',
