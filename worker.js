@@ -29,7 +29,7 @@ export default {
       'Give start and end as MM:SS from the beginning of the video, with a short note on what happens. Return an empty list if there are none.';
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(env.GEMINI_KEY || '').replace(/\s/g, '') },
       body: JSON.stringify({
         contents: [{ parts: [{ file_data: { file_uri: 'https://www.youtube.com/watch?v=' + b.videoId } }, { text: prompt }] }],
         generationConfig: { responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'OBJECT',
@@ -38,7 +38,7 @@ export default {
       })
     });
     const j = await r.json().catch(() => null);
-    if (!r.ok) return reply({ error: r.status === 429 ? 'Free daily limit reached. Try again tomorrow.' : (j?.error?.message || 'Gemini error ' + r.status) }, 502);
+    if (!r.ok) { const k = String(env.GEMINI_KEY || '').replace(/\s/g, ''); const msg = j?.error?.message || 'Gemini error ' + r.status; return reply({ error: r.status === 429 ? 'Free daily limit reached. Try again tomorrow.' : msg + (/api key/i.test(msg) ? ` (saved key: ${k.length} characters, starts "${k.slice(0, 3)}")` : '') }, 502); }
     let list;
     try { list = JSON.parse(j.candidates[0].content.parts.map(p => p.text || '').join('')); } catch { list = null; }
     if (!Array.isArray(list)) return reply({ error: 'Gemini did not return a list. Try again.' }, 502);
